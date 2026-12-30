@@ -1,14 +1,19 @@
 ﻿export default async function handler(request: Request): Promise<Response> {
   const url = new URL(request.url);
-  const subPath = url.pathname.replace(/^\/bgm-api\/?/, '');
+  const subPath = url.pathname.replace(/^\/(?:api\/)?bgm-api\/?/, '');
   const targetUrl = `https://api.bgm.tv/${subPath}${url.search}`;
 
+  const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
   const response = await fetch(targetUrl, {
     method: request.method,
     headers: {
       'User-Agent': 'Kiroku/1.0 (https://kiroku-pi.vercel.app)',
       'Accept': 'application/json',
+      ...(hasBody && request.headers.get('content-type')
+        ? { 'Content-Type': request.headers.get('content-type')! }
+        : {}),
     },
+    body: hasBody ? await request.text() : undefined,
   });
 
   const body = await response.text();
