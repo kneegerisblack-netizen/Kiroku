@@ -1,12 +1,10 @@
-﻿import type { IncomingMessage, ServerResponse } from 'node:http';
-
-export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  const url = new URL(req.url || '/', 'http://localhost');
+﻿export default async function handler(request: Request): Promise<Response> {
+  const url = new URL(request.url);
   const subPath = url.pathname.replace(/^\/anitabi-api\/?/, '');
   const targetUrl = `https://api.anitabi.cn/${subPath}${url.search}`;
 
   const response = await fetch(targetUrl, {
-    method: req.method,
+    method: request.method,
     headers: {
       'User-Agent': 'Kiroku/1.0 (https://kiroku-pi.vercel.app)',
       'Accept': 'application/json',
@@ -14,7 +12,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   });
 
   const body = await response.text();
-  res.statusCode = response.status;
-  res.setHeader('Content-Type', response.headers.get('content-type') || 'application/json');
-  res.end(body);
+  return new Response(body, {
+    status: response.status,
+    headers: {
+      'Content-Type': response.headers.get('content-type') || 'application/json',
+    },
+  });
 }
