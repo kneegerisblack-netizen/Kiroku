@@ -44,9 +44,18 @@ export function CharacterDetailPage() {
     setError('');
     Promise.all([
       getCharacterDetail(apiConfig, id),
-      getCharacterSubjects(apiConfig, id).catch(() => []),
-      getCharacterPersons(apiConfig, id).catch(() => []),
-      getCharacterComments(apiConfig, id).catch(() => []),
+      getCharacterSubjects(apiConfig, id).catch((err) => {
+        console.error('[Kiroku Character] Failed to load subjects:', err);
+        return [];
+      }),
+      getCharacterPersons(apiConfig, id).catch((err) => {
+        console.error('[Kiroku Character] Failed to load persons:', err);
+        return [];
+      }),
+      getCharacterComments(apiConfig, id).catch((err) => {
+        console.error('[Kiroku Character] Failed to load comments:', err);
+        return [];
+      }),
     ])
       .then(([c, s, p, cmts]) => {
         if (!alive) return;

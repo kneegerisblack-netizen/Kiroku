@@ -60,6 +60,8 @@ function getNextBase(config: ApiConfig): string {
   return `${base}/bgm-next`;
 }
 
+const FETCH_TIMEOUT_MS = 20000;
+
 async function fetchJson<T>(
   url: string,
   options: RequestInit = {},
@@ -73,13 +75,41 @@ async function fetchJson<T>(
   if (token?.trim()) {
     headers.set('Authorization', `Bearer ${token.trim()}`);
   }
-  const res = await fetch(url, { ...options, headers });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`HTTP ${res.status}${errText ? `: ${errText.slice(0, 140)}` : ''}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { ...options, headers, signal: controller.signal });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      const err = new Error(`HTTP ${res.status}${errText ? `: ${errText.slice(0, 140)}` : ''}`);
+      console.error(`[Kiroku API] Request failed (${url}):`, err.message);
+      throw err;
+    }
+    if (res.status === 204) return undefined as T;
+    const contentType = res.headers.get('content-type') || '';
+    const text = await res.text();
+    if (!text) return undefined as T;
+    if (contentType.includes('text/html') || text.trimStart().startsWith('<')) {
+      const err = new Error(`Unexpected HTML response from ${url} (proxy rewrite or SW fallback misconfigured)`);
+      console.error(`[Kiroku API] ${err.message}`);
+      throw err;
+    }
+    try {
+      return JSON.parse(text) as T;
+    } catch (parseErr) {
+      console.error(`[Kiroku API] Invalid JSON from ${url}:`, parseErr, text.slice(0, 140));
+      throw parseErr;
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      const timeoutErr = new Error(`Request timeout (${FETCH_TIMEOUT_MS}ms): ${url}`);
+      console.error(`[Kiroku API] ${timeoutErr.message}`);
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
 }
 
 export interface SubjectSearchParams {

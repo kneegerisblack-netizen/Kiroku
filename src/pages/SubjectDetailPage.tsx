@@ -169,11 +169,13 @@ export function SubjectDetailPage() {
   const [commentsList, setCommentsList] = useState<BgmSubjectComment[]>([]);
   const [commentsTabTotal, setCommentsTabTotal] = useState(0);
   const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsError, setCommentsError] = useState('');
 
   const [reviewsPage, setReviewsPage] = useState(1);
   const [reviewsList, setReviewsList] = useState<BgmSubjectReview[]>([]);
   const [reviewsTabTotal, setReviewsTabTotal] = useState(0);
   const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewsError, setReviewsError] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -243,13 +245,34 @@ export function SubjectDetailPage() {
 
         // Fetch secondary panels & community previews in parallel
         const [chars, pers, staffList, eps, anitabiRes, cPrev, rPrev] = await Promise.all([
-          getSubjectCharacters(apiConfig, effectiveBgmId).catch(() => []),
-          getSubjectPersons(apiConfig, effectiveBgmId).catch(() => []),
-          getSubjectStaffPersons(apiConfig, effectiveBgmId).catch(() => []),
-          getSubjectEpisodes(apiConfig, effectiveBgmId).catch(() => []),
-          getAnitabiLite(apiConfig, effectiveBgmId).catch(() => null),
-          getSubjectComments(apiConfig, effectiveBgmId, { limit: 5, offset: 0 }).catch(() => ({ data: [], total: 0 })),
-          getSubjectReviews(apiConfig, effectiveBgmId, { limit: 3, offset: 0 }).catch(() => ({ data: [], total: 0 })),
+          getSubjectCharacters(apiConfig, effectiveBgmId).catch((err) => {
+            console.error('[Kiroku Subject] Failed to load characters:', err);
+            return [];
+          }),
+          getSubjectPersons(apiConfig, effectiveBgmId).catch((err) => {
+            console.error('[Kiroku Subject] Failed to load persons:', err);
+            return [];
+          }),
+          getSubjectStaffPersons(apiConfig, effectiveBgmId).catch((err) => {
+            console.error('[Kiroku Subject] Failed to load staff:', err);
+            return [];
+          }),
+          getSubjectEpisodes(apiConfig, effectiveBgmId).catch((err) => {
+            console.error('[Kiroku Subject] Failed to load episodes:', err);
+            return [];
+          }),
+          getAnitabiLite(apiConfig, effectiveBgmId).catch((err) => {
+            console.error('[Kiroku Subject] Failed to load Anitabi:', err);
+            return null;
+          }),
+          getSubjectComments(apiConfig, effectiveBgmId, { limit: 5, offset: 0 }).catch((err) => {
+            console.error('[Kiroku Subject] Failed to load comments preview:', err);
+            return { data: [], total: 0 };
+          }),
+          getSubjectReviews(apiConfig, effectiveBgmId, { limit: 3, offset: 0 }).catch((err) => {
+            console.error('[Kiroku Subject] Failed to load reviews preview:', err);
+            return { data: [], total: 0 };
+          }),
         ]);
         if (!alive) return;
         setCharacters(chars);
@@ -315,6 +338,7 @@ export function SubjectDetailPage() {
     if (activeTab !== 'comments' || !effectiveBgmId) return;
     let alive = true;
     setCommentsLoading(true);
+    setCommentsError('');
     getSubjectComments(apiConfig, effectiveBgmId, {
       limit: TAB_PAGE_SIZE,
       offset: (commentsPage - 1) * TAB_PAGE_SIZE,
@@ -325,8 +349,10 @@ export function SubjectDetailPage() {
         setCommentsList(res.data);
         setCommentsTabTotal(res.total);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!alive) return;
+        console.error('[Kiroku Subject] Failed to load comments tab:', err);
+        setCommentsError(err instanceof Error ? err.message : t.errorLoad);
         setCommentsList([]);
       })
       .finally(() => {
@@ -335,13 +361,14 @@ export function SubjectDetailPage() {
     return () => {
       alive = false;
     };
-  }, [activeTab, effectiveBgmId, commentsPage, commentStatusFilter, apiConfig]);
+  }, [activeTab, effectiveBgmId, commentsPage, commentStatusFilter, apiConfig, t.errorLoad]);
 
   // Fetch full Reviews tab when active
   useEffect(() => {
     if (activeTab !== 'reviews' || !effectiveBgmId) return;
     let alive = true;
     setReviewsLoading(true);
+    setReviewsError('');
     getSubjectReviews(apiConfig, effectiveBgmId, {
       limit: TAB_PAGE_SIZE,
       offset: (reviewsPage - 1) * TAB_PAGE_SIZE,
@@ -351,8 +378,10 @@ export function SubjectDetailPage() {
         setReviewsList(res.data);
         setReviewsTabTotal(res.total);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!alive) return;
+        console.error('[Kiroku Subject] Failed to load reviews tab:', err);
+        setReviewsError(err instanceof Error ? err.message : t.errorLoad);
         setReviewsList([]);
       })
       .finally(() => {
@@ -361,7 +390,7 @@ export function SubjectDetailPage() {
     return () => {
       alive = false;
     };
-  }, [activeTab, effectiveBgmId, reviewsPage, apiConfig]);
+  }, [activeTab, effectiveBgmId, reviewsPage, apiConfig, t.errorLoad]);
 
   // Fetch full review body when a review card is clicked
   useEffect(() => {
@@ -377,7 +406,9 @@ export function SubjectDetailPage() {
         if (!alive) return;
         setActiveReviewDetail(det);
       })
-      .catch(() => {})
+      .catch((err) => {
+        console.error('[Kiroku Subject] Failed to load blog detail:', err);
+      })
       .finally(() => {
         if (alive) setActiveReviewLoading(false);
       });
@@ -394,8 +425,14 @@ export function SubjectDetailPage() {
     setEpDetail(selectedEp);
     setEpComments([]);
     Promise.all([
-      getEpisodeDetail(apiConfig, selectedEp.id).catch(() => selectedEp),
-      getEpisodeComments(apiConfig, selectedEp.id).catch(() => []),
+      getEpisodeDetail(apiConfig, selectedEp.id).catch((err) => {
+        console.error('[Kiroku Episode] Failed to load episode detail:', err);
+        return selectedEp;
+      }),
+      getEpisodeComments(apiConfig, selectedEp.id).catch((err) => {
+        console.error('[Kiroku Episode] Failed to load episode comments:', err);
+        return [];
+      }),
     ])
       .then(([det, cmts]) => {
         if (!alive) return;
@@ -1934,6 +1971,8 @@ export function SubjectDetailPage() {
 
             {commentsLoading ? (
               <div className="py-8 text-center text-[13px] text-[var(--text-muted)] animate-pulse">{t.loading}</div>
+            ) : commentsError ? (
+              <div className="py-6 text-center text-[13px] text-[var(--tint-dropped-fg)]">{commentsError}</div>
             ) : commentsList.length === 0 ? (
               <div className="py-8 text-center text-[13px] text-[var(--text-muted)]">{t.detail.commentsEmpty}</div>
             ) : (
@@ -2039,6 +2078,8 @@ export function SubjectDetailPage() {
 
             {reviewsLoading ? (
               <div className="py-8 text-center text-[13px] text-[var(--text-muted)] animate-pulse">{t.loading}</div>
+            ) : reviewsError ? (
+              <div className="py-6 text-center text-[13px] text-[var(--tint-dropped-fg)]">{reviewsError}</div>
             ) : reviewsList.length === 0 ? (
               <div className="py-8 text-center text-[13px] text-[var(--text-muted)]">{t.detail.reviewsEmpty}</div>
             ) : (

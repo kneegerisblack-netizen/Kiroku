@@ -154,12 +154,12 @@ export function StatsPage() {
   const loadNext7 = useCallback(async (force = false) => {
     try {
       const res = await getAniListNext7DaysSchedule(force);
-      // Only update state when we received valid data (or cached fallback with entries)
+      // Only update state when we received valid data (or an explicit non-error empty response)
       if (res.entries.length > 0 || (res.ok && !res.rateLimited)) {
         setNext7Entries(res.entries);
       }
-    } catch {
-      // Keep existing next 7 days state on transient error
+    } catch (err) {
+      console.error('[Kiroku Calendar] Failed to load next 7 days schedule:', err);
     }
   }, []);
 
@@ -175,8 +175,8 @@ export function StatsPage() {
         if (force) {
           await loadNext7(true);
         }
-      } catch {
-        // Keep existing calendar data on transient error
+      } catch (err) {
+        console.error('[Kiroku Calendar] Failed to load month schedule:', err);
       } finally {
         setCalLoading(false);
       }
@@ -242,14 +242,12 @@ export function StatsPage() {
     return set;
   }, []);
 
-  // AniList airing schedule entries grouped by exact local YYYY-MM-DD date (strict JP, non-FINISHED, valid EP)
+  // AniList airing schedule entries grouped by exact local YYYY-MM-DD date (JP, valid EP, retains FINISHED shows)
   const aniListByDate = useMemo(() => {
     const map = new Map<string, AniListAiringEntry[]>();
     for (const entry of aniListEntries) {
       if (entry.countryOfOrigin !== 'JP') continue;
-      if (entry.status === 'FINISHED') continue;
       if (!entry.episode || entry.episode <= 0 || !entry.airingAt || entry.airingAt <= 0) continue;
-      if (entry.endDate && entry.date > entry.endDate) continue;
       if (isLikelyChineseAnime(entry.titleNative || entry.titleRomaji, entry.titleEnglish)) continue;
       const list = map.get(entry.date) || [];
       list.push(entry);
@@ -258,14 +256,12 @@ export function StatsPage() {
     return map;
   }, [aniListEntries]);
 
-  // Independent Next 7 Days map (completely decoupled from calMonth)
+  // Independent Next 7 Days map (completely decoupled from calMonth, retains FINISHED shows)
   const next7ByDate = useMemo(() => {
     const map = new Map<string, AniListAiringEntry[]>();
     for (const entry of next7Entries) {
       if (entry.countryOfOrigin !== 'JP') continue;
-      if (entry.status === 'FINISHED') continue;
       if (!entry.episode || entry.episode <= 0 || !entry.airingAt || entry.airingAt <= 0) continue;
-      if (entry.endDate && entry.date > entry.endDate) continue;
       if (isLikelyChineseAnime(entry.titleNative || entry.titleRomaji, entry.titleEnglish)) continue;
       const list = map.get(entry.date) || [];
       list.push(entry);

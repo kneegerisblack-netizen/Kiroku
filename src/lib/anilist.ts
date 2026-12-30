@@ -29,7 +29,8 @@ export interface AniListScheduleResult {
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
 const TTL_ANILIST = 6 * 60 * 60 * 1000; // 6 hours
-const CACHE_VERSION = 'v3'; // strict FINISHED + JP + valid EP filter
+const CACHE_VERSION = 'v4'; // include FINISHED shows with aired episodes + full month pagination
+const ANILIST_TIMEOUT_MS = 15000;
 
 // Deduplicate overlapping in-flight requests per cacheKey (prevents 429 on rapid reloads / StrictMode)
 const inFlightRequests = new Map<string, Promise<AniListScheduleResult>>();
@@ -107,6 +108,12 @@ function formatEndDate(ed?: { year?: number | null; month?: number | null; day?:
   return `${ed.year}-${String(ed.month).padStart(2, '0')}-${String(ed.day).padStart(2, '0')}`;
 }
 
+function addDaysToIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + days);
+  return toIsoDate(dt);
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -114,40 +121,48 @@ function sleep(ms: number): Promise<void> {
 async function fetchAniListPage(startSec: number, endSec: number, page: number): Promise<{ json: AniListResponse; rateLimited: boolean }> {
   const maxAttempts = 2;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const res = await fetch(ANILIST_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        query: QUERY,
-        variables: { start: startSec, end: endSec, page },
-      }),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ANILIST_TIMEOUT_MS);
+    try {
+      const res = await fetch(ANILIST_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          query: QUERY,
+          variables: { start: startSec, end: endSec, page },
+        }),
+        signal: controller.signal,
+      });
 
-    if (res.status === 429) {
-      if (attempt < maxAttempts) {
-        const retryAfter = Number(res.headers.get('Retry-After'));
-        const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
-          ? Math.min(retryAfter * 1000, 4000)
-          : 1500;
-        await sleep(waitMs);
-        continue;
+      if (res.status === 429) {
+        if (attempt < maxAttempts) {
+          const retryAfter = Number(res.headers.get('Retry-After'));
+          const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
+            ? Math.min(retryAfter * 1000, 4000)
+            : 1500;
+          await sleep(waitMs);
+          continue;
+        }
+        const err = new Error('AniList HTTP 429 (Rate Limited)');
+        (err as Error & { status?: number }).status = 429;
+        throw err;
       }
-      const err = new Error('AniList HTTP 429 (Rate Limited)');
-      (err as Error & { status?: number }).status = 429;
-      throw err;
-    }
 
-    if (!res.ok) {
-      const err = new Error(`AniList HTTP ${res.status}`);
-      (err as Error & { status?: number }).status = res.status;
-      throw err;
-    }
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        const err = new Error(`AniList HTTP ${res.status}${errText ? `: ${errText.slice(0, 140)}` : ''}`);
+        (err as Error & { status?: number }).status = res.status;
+        throw err;
+      }
 
-    const json = (await res.json()) as AniListResponse;
-    return { json, rateLimited: false };
+      const json = (await res.json()) as AniListResponse;
+      return { json, rateLimited: false };
+    } finally {
+      clearTimeout(timer);
+    }
   }
   throw new Error('AniList request exhausted retries');
 }
@@ -196,9 +211,6 @@ export async function getAniListRangeSchedule(
           // Strict Japanese-only filter: exclude CN, TW, HK, KR, or unknown non-JP origins
           if (media.countryOfOrigin !== 'JP') continue;
 
-          // Exclude finished shows across all dates
-          if (media.status === 'FINISHED') continue;
-
           // Require valid positive episode number and airing timestamp
           if (!row.episode || row.episode <= 0 || !row.airingAt || row.airingAt <= 0) continue;
 
@@ -206,8 +218,8 @@ export async function getAniListRangeSchedule(
           const date = toIsoDate(dt);
           const mediaEndDate = formatEndDate(media.endDate);
 
-          // Strict end-date filter: never carry a show onto dates after its finale
-          if (mediaEndDate && date > mediaEndDate) continue;
+          // Guard against stale future schedule entries while keeping a +1 day timezone grace for finales
+          if (mediaEndDate && date > addDaysToIso(mediaEndDate, 1)) continue;
 
           const entryKey = `al-${row.id}`;
           if (seenKeys.has(entryKey)) continue;
@@ -245,14 +257,19 @@ export async function getAniListRangeSchedule(
 
       const stale = await getStaleCachedMeta<AniListAiringEntry[]>(cacheKey);
       if (stale && Array.isArray(stale.data) && stale.data.length > 0) {
+        console.warn('[Kiroku AniList] Empty response for', cacheKey, '— keeping cached entries');
         return { entries: stale.data, fetchedAt: stale.fetchedAt, ok: false, fromCache: true };
       }
       return { entries: [], fetchedAt: Date.now(), ok: true, fromCache: false };
     } catch (err) {
+      console.error('[Kiroku AniList] Failed to fetch schedule:', cacheKey, err);
       const rateLimited = (err as { status?: number })?.status === 429;
-      // Fall back to previously cached data (even if stale) so reloads never wipe schedule to 0
+      // Fall back to previously cached data (even if stale) so reloads never wipe valid entries
       const stale = await getStaleCachedMeta<AniListAiringEntry[]>(cacheKey);
       if (stale && Array.isArray(stale.data) && stale.data.length > 0) {
+        if (entries.length > stale.data.length) {
+          return { entries, fetchedAt: Date.now(), ok: false, fromCache: false, rateLimited };
+        }
         return {
           entries: stale.data,
           fetchedAt: stale.fetchedAt,
@@ -260,6 +277,9 @@ export async function getAniListRangeSchedule(
           fromCache: true,
           rateLimited,
         };
+      }
+      if (entries.length > 0) {
+        return { entries, fetchedAt: Date.now(), ok: false, fromCache: false, rateLimited };
       }
       return { entries: [], fetchedAt: 0, ok: false, rateLimited };
     } finally {
@@ -281,7 +301,7 @@ export async function getAniListMonthSchedule(
   // Include 2 days padding before/after month to cover edge grid cells
   const startDate = new Date(year, monthZeroBased, -1, 0, 0, 0);
   const endDate = new Date(year, monthZeroBased + 1, 3, 23, 59, 59);
-  return getAniListRangeSchedule(startDate, endDate, cacheKey, forceRefresh, 8);
+  return getAniListRangeSchedule(startDate, endDate, cacheKey, forceRefresh, 20);
 }
 
 /**
@@ -296,5 +316,5 @@ export async function getAniListNext7DaysSchedule(
   endDate.setDate(startDate.getDate() + 6);
   endDate.setHours(23, 59, 59, 999);
   const cacheKey = `anilist:next7:${CACHE_VERSION}:${toIsoDate(startDate)}`;
-  return getAniListRangeSchedule(startDate, endDate, cacheKey, forceRefresh, 4);
+  return getAniListRangeSchedule(startDate, endDate, cacheKey, forceRefresh, 8);
 }

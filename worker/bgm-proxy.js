@@ -33,6 +33,12 @@ export default {
     } else if (pathname.startsWith('/livechart/')) {
       targetBase = 'https://www.livechart.me';
       pathname = pathname.slice('/livechart'.length);
+    } else if (pathname.startsWith('/bgm-next/')) {
+      targetBase = 'https://next.bgm.tv';
+      pathname = pathname.slice('/bgm-next'.length);
+    } else if (pathname.startsWith('/bgm-web/')) {
+      targetBase = 'https://bgm.tv';
+      pathname = pathname.slice('/bgm-web'.length);
     } else if (pathname.startsWith('/bgm-api/')) {
       pathname = pathname.slice('/bgm-api'.length);
     } else if (pathname.startsWith('/anitabi-api/')) {

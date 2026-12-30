@@ -35,7 +35,10 @@ export function PosterImage({
       src={src}
       alt={alt}
       loading="lazy"
-      onError={() => setFailed(true)}
+      onError={() => {
+        console.error('[Kiroku Image] Failed to load poster:', src);
+        setFailed(true);
+      }}
       className={`${aspect} ${rounded} w-full object-cover ${objectPosition} bg-[var(--surface-card-2)] ${className}`}
     />
   );
@@ -65,7 +68,10 @@ export function AvatarImage({
       src={src}
       alt={alt}
       loading="lazy"
-      onError={() => setFailed(true)}
+      onError={() => {
+        console.error('[Kiroku Image] Failed to load avatar:', src);
+        setFailed(true);
+      }}
       className={`${size} rounded-full object-cover object-top bg-[var(--surface-card-2)] border border-[var(--border-subtle)] shrink-0`}
     />
   );

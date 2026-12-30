@@ -32,6 +32,9 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        navigateFallbackDenylist: [
+          /^\/(api|bgm-api|bgm-next|bgm-web|anitabi-api|livechart-api)\//,
+        ],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/lain\.bgm\.tv\/.*/i,

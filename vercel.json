@@ -1,7 +1,10 @@
 {
   "rewrites": [
     { "source": "/bgm-api/(.*)", "destination": "/api/bgm?__subpath=$1" },
+    { "source": "/bgm-next/(.*)", "destination": "/api/bgm-next?__subpath=$1" },
+    { "source": "/bgm-web/(.*)", "destination": "/api/bgm-web?__subpath=$1" },
     { "source": "/anitabi-api/(.*)", "destination": "/api/anitabi?__subpath=$1" },
+    { "source": "/livechart-api/(.*)", "destination": "/api/livechart?__subpath=$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

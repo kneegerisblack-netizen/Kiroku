@@ -8,7 +8,7 @@ export default {
 
     const headers = new Headers({
       'User-Agent': 'Kiroku/1.0 (https://kiroku-pi.vercel.app)',
-      'Accept': 'application/json',
+      'Accept': request.headers.get('accept') || 'application/json',
     });
     const auth = request.headers.get('authorization');
     if (auth) headers.set('Authorization', auth);
@@ -21,9 +21,10 @@ export default {
         method: request.method,
         headers,
         body: hasBody ? await request.text() : undefined,
+        redirect: 'follow',
       });
 
-      const body = await response.text();
+      const body = await response.arrayBuffer();
       return new Response(body, {
         status: response.status,
         headers: {
@@ -37,7 +38,7 @@ export default {
         {
           status: 502,
           headers: { 'Content-Type': 'application/json' },
-        }
+        },
       );
     }
   },
