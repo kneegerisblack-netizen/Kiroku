@@ -1,7 +1,5 @@
 ﻿{
   "rewrites": [
-    { "source": "/bgm-api/:path*", "destination": "https://api.bgm.tv/:path*" },
-    { "source": "/anitabi-api/:path*", "destination": "https://api.anitabi.cn/:path*" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!api/|bgm-api/|anitabi-api/).*)", "destination": "/index.html" }
   ]
 }
