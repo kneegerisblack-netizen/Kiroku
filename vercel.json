@@ -1,5 +1,5 @@
 ﻿{
   "rewrites": [
-    { "source": "/((?!api/|bgm-api/|anitabi-api/).*)", "destination": "/index.html" }
+    { "source": "/((?!api|bgm-api|anitabi-api).*)", "destination": "/index.html" }
   ]
 }
